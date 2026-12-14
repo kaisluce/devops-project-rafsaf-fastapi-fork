@@ -37,3 +37,26 @@ jobs:
 
       - name: Mypy
         run: uv run mypy .
+  
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Tests
+        env:
+          SECURITY__JWT_SECRET_KEY: ci-only-not-a-real-secret-0123456789
+          DATABASE__HOSTNAME: 
+          DATABASE__PASSWORD: postgres
+        run:
