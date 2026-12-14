@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres
+        image: postgres:18
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -52,20 +52,27 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: pyproject.toml
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          version: "0.13.5"
+          enable-cache: true
+      - run: uv sync --locked --dev
       - name: Tests
         env:
           SECURITY__JWT_SECRET_KEY: ci-only-not-a-real-secret-0123456789
-          DATABASE__HOSTNAME: 
+          DATABASE__HOSTNAME: localhost
           DATABASE__PASSWORD: postgres
-        run:
-  
-    security:
+        run: uv run pytest
+
+  security:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
       - name: Trivy scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
