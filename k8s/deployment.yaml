@@ -24,3 +24,8 @@ spec:
         name: myapp
         ports:
         - containerPort: 8000
+        envFrom:
+        - configMapRef:
+            name: myapp-config
+        - secretRef:
+            name: myapp-secret
