@@ -82,6 +82,28 @@ jobs:
           severity: CRITICAL
           exit-code: "1"
 
+  monitoring:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Extract the rules from the PrometheusRule
+        run: yq '.spec' monitoring/rules/myapp.yaml > monitoring/tests/myapp.rules.yaml
+
+      - name: Check and unit test the alert rules
+        run: |
+          promtool() {
+            docker run --rm -v "$PWD/monitoring:/monitoring" -w /monitoring/tests \
+              --entrypoint promtool prom/prometheus:v3.17.0 "$@"
+          }
+          promtool check rules myapp.rules.yaml
+          promtool test rules myapp-rules.test.yaml
+
+      - name: Validate the dashboard and the manifests
+        run: |
+          jq empty monitoring/dashboards/myapp-overview.json
+          kubectl kustomize monitoring > /dev/null
+
   image:
     name: image
     runs-on: ubuntu-latest

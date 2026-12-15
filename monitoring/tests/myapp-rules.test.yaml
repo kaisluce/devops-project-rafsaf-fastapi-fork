@@ -1,0 +1,131 @@
+# Unit tests of monitoring/rules/myapp.yaml, run by the "monitoring" CI job:
+#   yq '.spec' monitoring/rules/myapp.yaml > monitoring/tests/myapp.rules.yaml
+#   promtool test rules monitoring/tests/myapp-rules.test.yaml
+rule_files:
+  - myapp.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # 30% of the requests fail: the fast burn alert fires within minutes,
+  # the slow burn alert only after its 15 minutes "for".
+  - interval: 1m
+    input_series:
+      - series: 'org_app_http_requests_total{job="myapp", namespace="dev", method="GET", route="/auth/me", status="200"}'
+        values: '0+420x60'
+      - series: 'org_app_http_requests_total{job="myapp", namespace="dev", method="GET", route="/auth/me", status="500"}'
+        values: '0+180x60'
+    promql_exp_test:
+      - expr: myapp:http_error_ratio:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'myapp:http_error_ratio:rate5m{namespace="dev"}'
+            value: 0.3
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MyappErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: myapp
+              namespace: dev
+            exp_annotations:
+              summary: myapp is burning its error budget fast
+              description: More than 14.4% of the requests fail in namespace dev. At this rate the 30-day error budget is gone in about 2 days.
+              runbook_url: https://github.com/kaisluce/devops-project-rafsaf-fastapi-fork/blob/main/docs/runbook.md#high-error-rate
+      - eval_time: 10m
+        alertname: MyappErrorBudgetSlowBurn
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: MyappErrorBudgetSlowBurn
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: myapp
+              namespace: dev
+            exp_annotations:
+              summary: myapp is slowly burning its error budget
+              description: More than 6% of the requests fail in namespace dev. At this rate the 30-day error budget is gone in 5 days.
+              runbook_url: https://github.com/kaisluce/devops-project-rafsaf-fastapi-fork/blob/main/docs/runbook.md#high-error-rate
+
+  # Healthy traffic: no 5xx, no alert.
+  - interval: 1m
+    input_series:
+      - series: 'org_app_http_requests_total{job="myapp", namespace="dev", method="GET", route="/auth/me", status="200"}'
+        values: '0+600x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: MyappErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: MyappErrorBudgetSlowBurn
+        exp_alerts: []
+
+  # Every request takes between 300 and 500 ms: p95 = 0.3 + 0.95 * 0.2 = 0.49 s.
+  - interval: 1m
+    input_series:
+      - series: 'org_app_http_request_duration_seconds_bucket{job="myapp", namespace="dev", method="GET", route="/auth/me", le="0.3"}'
+        values: '0+0x30'
+      - series: 'org_app_http_request_duration_seconds_bucket{job="myapp", namespace="dev", method="GET", route="/auth/me", le="0.5"}'
+        values: '0+60x30'
+      - series: 'org_app_http_request_duration_seconds_bucket{job="myapp", namespace="dev", method="GET", route="/auth/me", le="+Inf"}'
+        values: '0+60x30'
+    promql_exp_test:
+      - expr: myapp:http_latency_p95:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'myapp:http_latency_p95:rate5m{namespace="dev"}'
+            value: 0.49
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: MyappHighLatency
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: myapp
+              namespace: dev
+            exp_annotations:
+              summary: myapp is slow
+              description: The 95th percentile latency is above 300 ms in namespace dev (latency SLO).
+              runbook_url: https://github.com/kaisluce/devops-project-rafsaf-fastapi-fork/blob/main/docs/runbook.md#high-latency
+
+  # The 3 replicas become unready at minute 2.
+  - interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="dev", deployment="myapp"}'
+        values: '3 3 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: MyappUnavailable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MyappUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: myapp
+              namespace: dev
+            exp_annotations:
+              summary: myapp has no pod able to serve
+              description: No replica of the myapp Deployment is ready in namespace dev. The API is down for every user.
+              runbook_url: https://github.com/kaisluce/devops-project-rafsaf-fastapi-fork/blob/main/docs/runbook.md#api-unavailable
+
+  # PostgreSQL stops answering at minute 2, for both pods.
+  - interval: 1m
+    input_series:
+      - series: 'org_app_database_up{job="myapp", namespace="dev", pod="myapp-a"}'
+        values: '1 1 0 0 0 0 0'
+      - series: 'org_app_database_up{job="myapp", namespace="dev", pod="myapp-b"}'
+        values: '1 1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MyappDatabaseUnreachable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: myapp
+              namespace: dev
+            exp_annotations:
+              summary: myapp cannot reach PostgreSQL
+              description: The health checks of every myapp pod in namespace dev fail to query the database.
+              runbook_url: https://github.com/kaisluce/devops-project-rafsaf-fastapi-fork/blob/main/docs/runbook.md#database-unreachable
