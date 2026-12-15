@@ -146,3 +146,6 @@ override.tf
 override.tf.json
 *.auto.tfvars
 secrets.tfvars
+
+# kubeconfig written by the kind provider
+infra/*-config
