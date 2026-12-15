@@ -1,0 +1,68 @@
+name: terraform
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - "infra/**"
+      - "k8s/**"
+      - ".github/workflows/terraform.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+      - run: terraform fmt -check
+      - run: terraform init
+      - run: terraform validate
+      - run: |
+          set -o pipefail
+          terraform plan -no-color | tee plan.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan
+          path: infra/plan.txt
+
+  preview:
+    needs: plan
+    runs-on: ubuntu-latest
+    env:
+      TF_VAR_cluster_name: preview-${{ github.event.number }}
+      TF_VAR_environment: preview-${{ github.event.number }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+
+      - name: Create the ephemeral environment
+        run: |
+          export TF_VAR_expires="$(date -d '+1 day' +%F)"
+          terraform -chdir=infra init
+          terraform -chdir=infra apply -auto-approve
+
+      - name: Deploy the application and smoke test it
+        run: |
+          export KUBECONFIG="$(terraform -chdir=infra output -raw kubeconfig_path)"
+          NS="$TF_VAR_environment"
+          kubectl apply -n "$NS" -f k8s/configmap.yaml -f k8s/postgres.yaml
+          kubectl rollout status -n "$NS" statefulset/postgres --timeout=180s
+          kubectl apply -n "$NS" -f k8s/deployment.yaml -f k8s/service.yaml
+          kubectl rollout status -n "$NS" deployment/myapp --timeout=300s
+          kubectl port-forward -n "$NS" svc/myapp 8080:80 &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8080/probe/health
+
+      - name: Destroy the ephemeral environment
+        if: always()
+        run: terraform -chdir=infra destroy -auto-approve
