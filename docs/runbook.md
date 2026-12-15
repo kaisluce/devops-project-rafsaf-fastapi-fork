@@ -1,0 +1,97 @@
+# Runbook
+
+All commands target the `dev` namespace of the `kind-project` cluster.
+
+```bash
+kubectl config use-context kind-project
+NS=dev
+```
+
+## First checks
+
+```bash
+kubectl get pods,endpoints -n $NS
+kubectl get events -n $NS --sort-by=.lastTimestamp | tail -20
+kubectl logs -n $NS deployment/myapp --tail=100
+```
+
+Health check from a workstation:
+
+```bash
+kubectl port-forward -n $NS svc/myapp 8080:80
+curl -i http://localhost:8080/probe/health   # in another terminal
+```
+
+## Scenario 1: PostgreSQL is unavailable
+
+**Symptoms**
+- API pods are `0/1 Ready` without restarting: readiness checks the database, liveness does not
+- The `myapp` Service has no endpoint, requests fail
+
+**Diagnose**
+
+```bash
+kubectl get statefulset,pods,pvc -n $NS
+kubectl describe pod -n $NS postgres-0
+kubectl logs -n $NS postgres-0 --tail=50
+```
+
+**Mitigate and fix**
+
+```bash
+kubectl scale -n $NS statefulset/postgres --replicas=1   # if scaled down
+kubectl delete pod -n $NS postgres-0                     # if stuck, the data stays on the volume
+```
+
+**Verify:** `postgres-0` and the API pods are Ready, `/probe/health` returns 200.
+
+**Reproduce:** `kubectl scale -n $NS statefulset/postgres --replicas=0`
+
+## Scenario 2: a new version does not start
+
+**Symptoms**
+- `kubectl rollout status` does not finish
+- New pods in `ImagePullBackOff` or `CrashLoopBackOff`
+- Old pods keep serving (`maxUnavailable: 0`)
+
+**Diagnose**
+
+```bash
+kubectl rollout history -n $NS deployment/myapp
+kubectl describe pod -n $NS <new-pod>
+kubectl logs -n $NS <new-pod> --previous
+```
+
+**Mitigate**
+
+```bash
+kubectl rollout undo -n $NS deployment/myapp
+kubectl rollout status -n $NS deployment/myapp
+```
+
+**Fix:** correct the code or the image tag through a pull request. `rollout undo` does not change the files in git.
+
+**Verify:** all pods run the previous image and `/probe/health` returns 200.
+
+**Reproduce:** `kubectl set image -n $NS deployment/myapp myapp=ghcr.io/kaisluce/devops-project-rafsaf-fastapi-fork:does-not-exist`
+
+## Scenario 3: database authentication fails
+
+**Cause:** `myapp-secret` was recreated while the volume still holds the old password. PostgreSQL only reads `POSTGRES_PASSWORD` when the volume is empty.
+
+**Symptoms:** `password authentication failed` in the API logs.
+
+**Fix:** set the database password to the value of the current Secret.
+
+```bash
+kubectl get secret -n $NS myapp-secret -o jsonpath='{.data.DATABASE__PASSWORD}' | base64 -d
+kubectl exec -it -n $NS postgres-0 -- sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+# in psql: \password
+kubectl rollout restart -n $NS deployment/myapp
+```
+
+Never paste the password in a ticket, a chat or a screenshot.
+
+## Alerts
+
+To be completed with the alert names and thresholds from the observability part.
