@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: myapp-config
+  labels:
+    app: myapp
+data:
+  LOG_LEVEL: "INFO"
+  DATABASE__HOSTNAME: "postgres"
+  DATABASE__PORT: "5432"
+  DATABASE__DB: "app_db"
+  SECURITY__ALLOWED_HOSTS: '["localhost", "127.0.0.1", "myapp"]'
+  PROMETHEUS__ENABLED: "true"
+  PROMETHEUS__ADDR: "0.0.0.0"
+  PROMETHEUS__PORT: "9090"
