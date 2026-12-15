@@ -21,3 +21,18 @@ async def health_probe(
     _: AsyncSession = Depends(new_async_session),
 ) -> typing.Literal["app and database ok"]:
     return "app and database ok"
+
+
+root_router = APIRouter()
+
+
+@root_router.get("/live", response_model=str)
+async def root_live() -> typing.Literal["ok"]:
+    return await live_probe()
+
+
+@root_router.get("/health", response_model=str)
+async def root_health(
+    session: AsyncSession = Depends(new_async_session),
+) -> typing.Literal["app and database ok"]:
+    return await health_probe(session)

@@ -7,6 +7,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from app.auth.views import router as auth_router
 from app.core import lifespan
 from app.core.config import get_settings
+from app.probe.views import root_router
 from app.probe.views import router as probe_router
 
 logger = logging.getLogger(__name__)
@@ -23,6 +24,7 @@ app = FastAPI(
 
 app.include_router(auth_router, prefix="/auth", tags=["auth"])
 app.include_router(probe_router, prefix="/probe", tags=["probe"])
+app.include_router(root_router, tags=["probe"])
 
 # Sets all CORS enabled origins
 app.add_middleware(
