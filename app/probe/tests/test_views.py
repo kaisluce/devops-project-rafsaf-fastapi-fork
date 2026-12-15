@@ -15,3 +15,17 @@ async def test_health_probe(client: AsyncClient) -> None:
 
     assert response.status_code == codes.OK
     assert response.text == '"app and database ok"'
+
+
+async def test_root_live(client: AsyncClient) -> None:
+    response = await client.get("/live")
+
+    assert response.status_code == codes.OK
+    assert response.text == '"ok"'
+
+
+async def test_root_health(client: AsyncClient) -> None:
+    response = await client.get("/health")
+
+    assert response.status_code == codes.OK
+    assert response.text == '"app and database ok"'
