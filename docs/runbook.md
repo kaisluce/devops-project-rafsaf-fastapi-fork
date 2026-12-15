@@ -22,7 +22,9 @@ kubectl port-forward -n $NS svc/myapp 8080:80
 curl -i http://localhost:8080/probe/health   # in another terminal
 ```
 
-## Scenario 1: PostgreSQL is unavailable
+## Database unreachable
+
+Alert `MyappDatabaseUnreachable` (critical): every health check fails to query PostgreSQL.
 
 **Symptoms**
 - API pods are `0/1 Ready` without restarting: readiness checks the database, liveness does not
@@ -47,7 +49,7 @@ kubectl delete pod -n $NS postgres-0                     # if stuck, the data st
 
 **Reproduce:** `kubectl scale -n $NS statefulset/postgres --replicas=0`
 
-## Scenario 2: a new version does not start
+## Failed rollout
 
 **Symptoms**
 - `kubectl rollout status` does not finish
@@ -75,7 +77,7 @@ kubectl rollout status -n $NS deployment/myapp
 
 **Reproduce:** `kubectl set image -n $NS deployment/myapp myapp=ghcr.io/kaisluce/devops-project-rafsaf-fastapi-fork:does-not-exist`
 
-## Scenario 3: database authentication fails
+## Database authentication fails
 
 **Cause:** `myapp-secret` was recreated while the volume still holds the old password. PostgreSQL only reads `POSTGRES_PASSWORD` when the volume is empty.
 
@@ -92,6 +94,26 @@ kubectl rollout restart -n $NS deployment/myapp
 
 Never paste the password in a ticket, a chat or a screenshot.
 
-## Alerts
+## API unavailable
 
-To be completed with the alert names and thresholds from the observability part.
+Alert `MyappUnavailable` (critical): no replica is ready.
+
+1. `kubectl get pods -n $NS`
+2. Pods `Running` but `0/1`: see [Database unreachable](#database-unreachable).
+3. Pods in `CrashLoopBackOff` or `ImagePullBackOff`: see [Failed rollout](#failed-rollout).
+
+## High error rate
+
+Alerts `MyappErrorBudgetFastBurn` (critical) and `MyappErrorBudgetSlowBurn` (warning).
+
+1. In Grafana, *Explore* > *Loki*: `{namespace="dev", app="myapp"} | json | status >= 500`
+2. If the errors started with a release: `kubectl rollout undo -n $NS deployment/myapp`
+3. If the logs show `health check failed`: see [Database unreachable](#database-unreachable).
+
+## High latency
+
+Alert `MyappHighLatency` (warning): p95 above 300 ms.
+
+1. Check CPU and memory: `kubectl top pods -n $NS` (needs metrics-server) or the Grafana dashboard.
+2. Find slow routes: `{namespace="dev", app="myapp"} | json | duration_ms > 300`
+3. Under load: `kubectl scale -n $NS deployment/myapp --replicas=5`, then update `deployment.yaml` if it must stay.
