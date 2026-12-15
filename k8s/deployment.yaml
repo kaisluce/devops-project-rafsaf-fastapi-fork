@@ -20,7 +20,7 @@ spec:
         app: myapp
     spec:
       containers:
-      - image: ghcr.io/kaisluce/devops-project-rafsaf-fastapi-fork:3484bb8f0dedf577125cd796d2ac3c79e73d2994
+      - image: ghcr.io/kaisluce/devops-project-rafsaf-fastapi-fork:324300eb017ff07bd01a7e515f526072d4bf674f
         name: myapp
         ports:
         - name: http
