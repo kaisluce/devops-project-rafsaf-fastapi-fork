@@ -82,6 +82,28 @@ jobs:
           severity: CRITICAL
           exit-code: "1"
 
+  monitoring:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Extract the rules from the PrometheusRule
+        run: yq '.spec' monitoring/rules/myapp.yaml > monitoring/tests/myapp.rules.yaml
+
+      - name: Check and unit test the alert rules
+        run: |
+          promtool() {
+            docker run --rm -v "$PWD/monitoring:/monitoring" -w /monitoring/tests \
+              --entrypoint promtool prom/prometheus:v3.17.0 "$@"
+          }
+          promtool check rules myapp.rules.yaml
+          promtool test rules myapp-rules.test.yaml
+
+      - name: Validate the dashboard and the manifests
+        run: |
+          jq empty monitoring/dashboards/myapp-overview.json
+          kubectl kustomize monitoring > /dev/null
+
   image:
     name: image
     runs-on: ubuntu-latest
@@ -162,3 +184,43 @@ jobs:
             echo "\`${{ steps.vars.outputs.image }}:${{ steps.vars.outputs.tag }}\`"
             echo "Platforms: \`linux/amd64\`, \`linux/arm64\`"
           } >> "$GITHUB_STEP_SUMMARY"
+  
+  deploy:
+    needs: image
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name }}
+    env:
+      TF_VAR_cluster_name: cd-${{ github.ref_name }}
+      TF_VAR_environment: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+
+      - name: Provision the environment
+        run: |
+          terraform -chdir=infra init
+          terraform -chdir=infra apply -auto-approve
+
+      - name: Deploy the image of this commit
+        run: |
+          export KUBECONFIG="$(terraform -chdir=infra output -raw kubeconfig_path)"
+          NS="$TF_VAR_environment"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
+          kubectl apply -n "$NS" -f k8s/configmap.yaml -f k8s/postgres.yaml
+          kubectl rollout status -n "$NS" statefulset/postgres --timeout=180s
+          sed "s|image: ghcr.io/.*|image: ${IMAGE}|" k8s/deployment.yaml | kubectl apply -n "$NS" -f -
+          kubectl annotate -n "$NS" deployment/myapp kubernetes.io/change-cause="commit ${GITHUB_SHA}" --overwrite
+          kubectl apply -n "$NS" -f k8s/service.yaml
+          kubectl rollout status -n "$NS" deployment/myapp --timeout=300s
+          kubectl rollout history -n "$NS" deployment/myapp
+          kubectl get deployment -n "$NS" myapp -o wide
+
+      - name: Smoke test
+        run: |
+          export KUBECONFIG="$(terraform -chdir=infra output -raw kubeconfig_path)"
+          kubectl port-forward -n "$TF_VAR_environment" svc/myapp 8080:80 &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8080/probe/health
