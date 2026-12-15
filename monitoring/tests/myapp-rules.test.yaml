@@ -15,7 +15,7 @@ tests:
         values: '0+420x60'
       - series: 'org_app_http_requests_total{job="myapp", namespace="dev", method="GET", route="/auth/me", status="500"}'
         values: '0+180x60'
-    promql_exp_test:
+    promql_expr_test:
       - expr: myapp:http_error_ratio:rate5m
         eval_time: 10m
         exp_samples:
@@ -70,7 +70,7 @@ tests:
         values: '0+60x30'
       - series: 'org_app_http_request_duration_seconds_bucket{job="myapp", namespace="dev", method="GET", route="/auth/me", le="+Inf"}'
         values: '0+60x30'
-    promql_exp_test:
+    promql_expr_test:
       - expr: myapp:http_latency_p95:rate5m
         eval_time: 10m
         exp_samples:
