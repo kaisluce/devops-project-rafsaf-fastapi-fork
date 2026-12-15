@@ -136,3 +136,16 @@ dmypy.json
 # Kubernetes: never commit real secrets
 k8s/secret.yaml
 k8s/*.secret.yaml
+
+# Terraform: never commit state or local working files
+*.tfstate
+*.tfstate.*
+.terraform/
+crash.log
+override.tf
+override.tf.json
+*.auto.tfvars
+secrets.tfvars
+
+# kubeconfig written by the kind provider
+infra/*-config
