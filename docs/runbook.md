@@ -45,6 +45,15 @@ kubectl scale -n $NS statefulset/postgres --replicas=1   # if scaled down
 kubectl delete pod -n $NS postgres-0                     # if stuck, the data stays on the volume
 ```
 
+**If `postgres-0` is `OOMKilled` or a bad change was applied to the StatefulSet**
+
+```bash
+kubectl describe pod -n $NS postgres-0                   # look for OOMKilled
+kubectl rollout undo -n $NS statefulset/postgres
+kubectl delete pod -n $NS postgres-0                     # required: a pod that never became Ready is not replaced
+kubectl diff -n $NS -f k8s/postgres.yaml                 # must be empty
+```
+
 **Verify:** `postgres-0` and the API pods are Ready, `/probe/health` returns 200.
 
 **Reproduce:** `kubectl scale -n $NS statefulset/postgres --replicas=0`
