@@ -22,8 +22,6 @@ kubectl create secret generic myapp-secret -n dev \
   --from-literal=DATABASE__USERNAME=app_user \
   --from-literal=DATABASE__PASSWORD="$(openssl rand -hex 16)" \
   --from-literal=SECURITY__JWT_SECRET_KEY="$(openssl rand -hex 32)"
-
-kubectl apply -f k8s/ -n dev --exclude ...   # see note below
 ```
 
 Apply the files one by one (do not apply `secret.example.yaml`):
