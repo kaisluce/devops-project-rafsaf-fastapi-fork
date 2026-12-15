@@ -81,3 +81,59 @@ jobs:
           scanners: vuln,secret
           severity: CRITICAL
           exit-code: "1"
+
+  image:
+    name: image
+    runs-on: ubuntu-latest
+    needs: [lint, test, security]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image name
+        id: vars
+        run: |
+          repo=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/${repo}" >> "$GITHUB_OUTPUT"
+          echo "tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: |
+          docker build \
+            --label org.opencontainers.image.revision="${{ github.sha }}" \
+            --label org.opencontainers.image.source="https://github.com/${{ github.repository }}" \
+            -t "${{ steps.vars.outputs.image }}:${{ steps.vars.outputs.tag }}" \
+            .
+
+      - name: Export the image for the scanner
+        run: docker save "${{ steps.vars.outputs.image }}:${{ steps.vars.outputs.tag }}" -o /tmp/image.tar
+
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: /tmp/image.tar
+          scanners: vuln
+          severity: CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the commit SHA tag
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+        run: docker push "${{ steps.vars.outputs.image }}:${{ steps.vars.outputs.tag }}"
+
+      - name: Summary
+        run: |
+          {
+            echo "### Image"
+            echo "\`${{ steps.vars.outputs.image }}:${{ steps.vars.outputs.tag }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
