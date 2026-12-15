@@ -1,0 +1,121 @@
+# SLIs, SLOs and alerts of the API. See monitoring/README.md for the rationale.
+#
+# SLO 1 - availability: 99% of requests (probes excluded) do not end in a 5xx,
+#         over a rolling 30 days. Error budget: 1% (about 7h12 of full outage).
+# SLO 2 - latency: 95% of requests are served in less than 300 ms.
+#
+# Alerts are symptom-based: they fire on what users see (errors, latency,
+# no pod able to serve), not on CPU or memory.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: myapp
+  labels:
+    app: myapp
+spec:
+  groups:
+    - name: myapp.sli
+      rules:
+        - record: myapp:http_requests:rate5m
+          expr: sum by (namespace) (rate(org_app_http_requests_total{job="myapp"}[5m]))
+
+        - record: myapp:http_error_ratio:rate5m
+          expr: |
+            sum by (namespace) (rate(org_app_http_requests_total{job="myapp", status=~"5.."}[5m]))
+            /
+            sum by (namespace) (rate(org_app_http_requests_total{job="myapp"}[5m]))
+        - record: myapp:http_error_ratio:rate30m
+          expr: |
+            sum by (namespace) (rate(org_app_http_requests_total{job="myapp", status=~"5.."}[30m]))
+            /
+            sum by (namespace) (rate(org_app_http_requests_total{job="myapp"}[30m]))
+        - record: myapp:http_error_ratio:rate1h
+          expr: |
+            sum by (namespace) (rate(org_app_http_requests_total{job="myapp", status=~"5.."}[1h]))
+            /
+            sum by (namespace) (rate(org_app_http_requests_total{job="myapp"}[1h]))
+        - record: myapp:http_error_ratio:rate6h
+          expr: |
+            sum by (namespace) (rate(org_app_http_requests_total{job="myapp", status=~"5.."}[6h]))
+            /
+            sum by (namespace) (rate(org_app_http_requests_total{job="myapp"}[6h]))
+
+        - record: myapp:http_latency_p95:rate5m
+          expr: |
+            histogram_quantile(0.95,
+              sum by (namespace, le) (rate(org_app_http_request_duration_seconds_bucket{job="myapp"}[5m]))
+            )
+        - record: myapp:http_fast_ratio:rate5m
+          expr: |
+            sum by (namespace) (rate(org_app_http_request_duration_seconds_bucket{job="myapp", le="0.3"}[5m]))
+            /
+            sum by (namespace) (rate(org_app_http_request_duration_seconds_count{job="myapp"}[5m]))
+
+    - name: myapp.alerts
+      rules:
+        # Multi-window burn rate (Google SRE workbook, chapter 5).
+        # 14.4x the budget over 1h = 2% of the monthly budget gone in 1 hour.
+        - alert: MyappErrorBudgetFastBurn
+          expr: |
+            myapp:http_error_ratio:rate1h > (14.4 * 0.01)
+            and
+            myapp:http_error_ratio:rate5m > (14.4 * 0.01)
+          for: 2m
+          labels:
+            severity: critical
+            service: myapp
+          annotations:
+            summary: myapp is burning its error budget fast
+            description: More than 14.4% of the requests fail in namespace {{ $labels.namespace }}. At this rate the 30-day error budget is gone in about 2 days.
+            runbook_url: https://github.com/kaisluce/devops-project-rafsaf-fastapi-fork/blob/main/docs/runbook.md#high-error-rate
+
+        # 6x the budget over 6h = 5% of the monthly budget gone in 6 hours.
+        - alert: MyappErrorBudgetSlowBurn
+          expr: |
+            myapp:http_error_ratio:rate6h > (6 * 0.01)
+            and
+            myapp:http_error_ratio:rate30m > (6 * 0.01)
+          for: 15m
+          labels:
+            severity: warning
+            service: myapp
+          annotations:
+            summary: myapp is slowly burning its error budget
+            description: More than 6% of the requests fail in namespace {{ $labels.namespace }}. At this rate the 30-day error budget is gone in 5 days.
+            runbook_url: https://github.com/kaisluce/devops-project-rafsaf-fastapi-fork/blob/main/docs/runbook.md#high-error-rate
+
+        - alert: MyappHighLatency
+          expr: myapp:http_latency_p95:rate5m > 0.3
+          for: 10m
+          labels:
+            severity: warning
+            service: myapp
+          annotations:
+            summary: myapp is slow
+            description: The 95th percentile latency is above 300 ms in namespace {{ $labels.namespace }} (latency SLO).
+            runbook_url: https://github.com/kaisluce/devops-project-rafsaf-fastapi-fork/blob/main/docs/runbook.md#high-latency
+
+        # When every pod fails its readiness probe the Service has no endpoint:
+        # users get connection errors that never reach the app metrics, so
+        # availability is also watched from Kubernetes.
+        - alert: MyappUnavailable
+          expr: sum by (namespace) (kube_deployment_status_replicas_available{deployment="myapp"}) < 1
+          for: 1m
+          labels:
+            severity: critical
+            service: myapp
+          annotations:
+            summary: myapp has no pod able to serve
+            description: No replica of the myapp Deployment is ready in namespace {{ $labels.namespace }}. The API is down for every user.
+            runbook_url: https://github.com/kaisluce/devops-project-rafsaf-fastapi-fork/blob/main/docs/runbook.md#api-unavailable
+
+        - alert: MyappDatabaseUnreachable
+          expr: max by (namespace) (org_app_database_up{job="myapp"}) == 0
+          for: 1m
+          labels:
+            severity: critical
+            service: myapp
+          annotations:
+            summary: myapp cannot reach PostgreSQL
+            description: The health checks of every myapp pod in namespace {{ $labels.namespace }} fail to query the database.
+            runbook_url: https://github.com/kaisluce/devops-project-rafsaf-fastapi-fork/blob/main/docs/runbook.md#database-unreachable

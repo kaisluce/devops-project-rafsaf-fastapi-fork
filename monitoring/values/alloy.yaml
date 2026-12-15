@@ -1,0 +1,73 @@
+# Values for grafana/alloy (version pinned in install.sh).
+# Alloy replaces Promtail (end of life since March 2026). It reads the logs of
+# every pod through the Kubernetes API and pushes them to Loki.
+
+controller:
+  # Logs are read through the API, not from the node disk: one replica
+  # collects the whole cluster without duplicates.
+  type: deployment
+  replicas: 1
+
+alloy:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  configMap:
+    content: |
+      discovery.kubernetes "pods" {
+        role = "pod"
+      }
+
+      // Low-cardinality labels only: everything else stays in the JSON line.
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app"]
+          target_label  = "app"
+        }
+      }
+
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [loki.process.app.receiver]
+      }
+
+      // The API writes JSON logs (see app/core/json_logging.py): promote the
+      // level to a label so "all errors" is a cheap stream selector.
+      loki.process "app" {
+        stage.match {
+          selector = "{app=\"myapp\"}"
+
+          stage.json {
+            expressions = { level = "level" }
+          }
+
+          stage.labels {
+            values = { level = "" }
+          }
+        }
+
+        forward_to = [loki.write.default.receiver]
+      }
+
+      loki.write "default" {
+        endpoint {
+          url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
+        }
+      }

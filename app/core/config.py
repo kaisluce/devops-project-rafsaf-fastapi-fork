@@ -90,16 +90,14 @@ def logging_config(log_level: str) -> None:
         "version": 1,
         "disable_existing_loggers": False,
         "formatters": {
-            "verbose": {
-                "format": "{asctime} [{levelname}] {name}: {message}",
-                "style": "{",
-            },
+            "json": {"()": "app.core.json_logging.JSONFormatter"},
         },
         "handlers": {
             "stream": {
                 "class": "logging.StreamHandler",
-                "formatter": "verbose",
+                "formatter": "json",
                 "level": "DEBUG",
+                "stream": "ext://sys.stdout",
             },
         },
         "loggers": {
@@ -108,6 +106,12 @@ def logging_config(log_level: str) -> None:
                 "handlers": ["stream"],
                 "propagate": True,
             },
+            # uvicorn logs go through the JSON handler too
+            "uvicorn": {"handlers": [], "propagate": True},
+            "uvicorn.error": {"handlers": [], "propagate": True},
+            # access lines are replaced by the structured "request" log of
+            # app.core.middleware, which also carries route and duration
+            "uvicorn.access": {"handlers": [], "level": "WARNING"},
         },
     }
     logging.config.dictConfig(conf)

@@ -1,0 +1,18 @@
+# Tells Prometheus to scrape the "metrics" port (9090) of the myapp Service,
+# in every namespace where it is deployed (dev, main, preview-<n>).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: myapp
+  labels:
+    app: myapp
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchLabels:
+      app: myapp
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s

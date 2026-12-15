@@ -3,10 +3,12 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.auth.views import router as auth_router
 from app.core import lifespan
 from app.core.config import get_settings
+from app.core.middleware import observe_requests
 from app.probe.views import root_router
 from app.probe.views import router as probe_router
 
@@ -43,3 +45,7 @@ app.add_middleware(
     TrustedHostMiddleware,
     allowed_hosts=get_settings().security.allowed_hosts,
 )
+
+# Added last so it is the outermost middleware: it measures every request,
+# including the ones rejected by the middlewares above.
+app.add_middleware(BaseHTTPMiddleware, dispatch=observe_requests)
