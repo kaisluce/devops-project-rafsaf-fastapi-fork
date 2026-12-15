@@ -4,12 +4,15 @@ metadata:
   labels:
     app: myapp
   name: myapp
-  namespace: dev
 spec:
   ports:
-  - port: 80
-    name: http
-    protocol: TCP
-    targetPort: 8000
+    - name: http
+      port: 80
+      protocol: TCP
+      targetPort: 8000
+    - name: metrics
+      port: 9090
+      protocol: TCP
+      targetPort: 9090
   selector:
     app: myapp

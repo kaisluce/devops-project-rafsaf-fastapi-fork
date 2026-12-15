@@ -23,7 +23,10 @@ spec:
       - image: myapp:placeholder
         name: myapp
         ports:
-        - containerPort: 8000
+        - name: http
+          containerPort: 8000
+        - name: metrics
+          containerPort: 9090
         envFrom:
         - configMapRef:
             name: myapp-config
