@@ -1,43 +1,37 @@
-FROM python:3.15.1-slim-trixie AS base
+# syntax=docker/dockerfile:1
 
-ENV PYTHONUNBUFFERED=1
-WORKDIR /build
+FROM python:3.15.1-slim-trixie AS build
 
-# Create requirements.txt file
-FROM base AS uv
 COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /uvx /bin/
-COPY uv.lock pyproject.toml ./
-RUN uv export --no-dev --no-hashes -o /requirements.txt --no-install-workspace --frozen
-RUN uv export --only-group dev --no-hashes -o /requirements-dev.txt --no-install-workspace --frozen
+WORKDIR /app
 
-FROM base AS final
-COPY --from=uv /requirements.txt .
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project \
+    && uv pip install --python /app/.venv/bin/python "uvicorn==0.54.0"
 
-# Create venv, add it to path and install requirements
-RUN python -m venv /venv
-ENV PATH="/venv/bin:$PATH"
-RUN pip install -r requirements.txt
+COPY app ./app
+COPY alembic ./alembic
+COPY alembic.ini ./
 
-# Install uvicorn server
-RUN pip install uvicorn[standard]
+FROM python:3.15.1-slim-trixie AS runtime
 
-# Copy the rest of app
-COPY app app
-COPY alembic alembic
-COPY alembic.ini .
-COPY pyproject.toml .
-COPY init.sh .
+RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin app
 
-# Expose port 8000 for app and optional 9090 for prometheus metrics
-EXPOSE 8000
-EXPOSE 9090
+WORKDIR /app
+COPY --from=build --chown=app:app /app /app
+COPY --chown=app:app entrypoint.sh /entrypoint.sh
+RUN chmod 755 /entrypoint.sh
 
-# Make the init script executable
-RUN chmod +x ./init.sh
+USER app
 
-# Set ENTRYPOINT to always run init.sh
-ENTRYPOINT ["./init.sh"]
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
 
-# Set CMD to uvicorn
-# /venv/bin/uvicorn is used because from entrypoint script PATH is new
-CMD ["/venv/bin/uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--loop", "uvloop"]
+EXPOSE 8000 9090
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/live')"
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
