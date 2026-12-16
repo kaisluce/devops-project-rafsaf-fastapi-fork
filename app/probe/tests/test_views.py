@@ -3,6 +3,7 @@ from prometheus_client import REGISTRY
 
 from app.core.database_session import new_async_session
 from app.main import app
+from app.probe.views import _burn_cpu
 
 
 async def test_live_probe(client: AsyncClient) -> None:
@@ -31,6 +32,17 @@ async def test_root_health(client: AsyncClient) -> None:
 
     assert response.status_code == codes.OK
     assert response.text == '"app and database ok"'
+
+
+async def test_load(client: AsyncClient) -> None:
+    response = await client.get("/load")
+
+    assert response.status_code == codes.OK
+    assert response.text == '"ok"'
+
+
+def test_burn_cpu() -> None:
+    _burn_cpu(0.01)
 
 
 class _BrokenSession:
