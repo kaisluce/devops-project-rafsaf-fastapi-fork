@@ -11,6 +11,7 @@ The app (FastAPI) and its database (PostgreSQL) run in one namespace.
 | `configmap.yaml` | ConfigMap | non-sensitive settings (DB host, port, name, log level...) |
 | `secret.example.yaml` | Secret (template) | placeholder only, the real secret is never committed |
 | `postgres.yaml` | StatefulSet + Service | database with a 1Gi persistent volume |
+| `hpa.yaml` | HorizontalPodAutoscaler | scales the API from 2 to 6 pods on CPU |
 
 ## Deploy
 
@@ -28,10 +29,13 @@ Apply the files one by one (do not apply `secret.example.yaml`):
 
 ```bash
 kubectl apply -f k8s/configmap.yaml -f k8s/postgres.yaml \
-  -f k8s/deployment.yaml -f k8s/service.yaml -n dev
+  -f k8s/deployment.yaml -f k8s/service.yaml -f k8s/hpa.yaml -n dev
+k8s/install-metrics-server.sh
 ```
 
 Reach the API locally: `kubectl port-forward svc/myapp 8080:80 -n dev`.
+
+To scale it up, run `k8s/loadtest.sh` while that port-forward is open, and watch `kubectl get hpa -n dev -w`. `/load` burns CPU on purpose. The HPA adds pods above 50 % of the CPU request and stays between 2 and 6.
 
 ## Design choices
 
