@@ -40,7 +40,7 @@ while true; do
     *) path=/auth/me; auth=(-H "Authorization: Bearer $TOKEN") ;;
   esac
 
-  code=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE_URL$path")
+  code=$(curl -s -o /dev/null -w '%{http_code}' ${auth[@]+"${auth[@]}"} "$BASE_URL$path")
   printf '%s %s %s\n' "$(date +%T)" "$code" "$path"
-  sleep "$(awk "BEGIN {print 1 / $RATE}")"
+  sleep "$(LC_ALL=C awk "BEGIN {print 1 / $RATE}")"
 done
