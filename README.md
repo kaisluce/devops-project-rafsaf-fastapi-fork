@@ -64,9 +64,12 @@ NS="$(terraform -chdir=infra output -raw namespace)"
 
 kubectl apply -n "$NS" -f k8s/configmap.yaml -f k8s/postgres.yaml
 kubectl rollout status -n "$NS" statefulset/postgres --timeout=180s
-kubectl apply -n "$NS" -f k8s/deployment.yaml -f k8s/service.yaml
+kubectl apply -n "$NS" -f k8s/deployment.yaml -f k8s/service.yaml -f k8s/hpa.yaml
+k8s/install-metrics-server.sh
 kubectl rollout status -n "$NS" deployment/myapp --timeout=300s
 ```
+
+The HPA keeps between 2 and 6 API pods. To watch it grow: `kubectl port-forward -n "$NS" svc/myapp 8080:80` then `k8s/loadtest.sh`, and `kubectl get hpa -n "$NS" -w`.
 
 Do not apply `k8s/secret.example.yaml`. Terraform creates `myapp-secret`. The image in the Deployment is `ghcr.io/kaisluce/devops-project-rafsaf-fastapi-fork:<commit SHA>`. The pipeline replaces that tag with the SHA it just built.
 

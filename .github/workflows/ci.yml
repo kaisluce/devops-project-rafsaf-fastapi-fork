@@ -214,7 +214,8 @@ jobs:
           kubectl rollout status -n "$NS" statefulset/postgres --timeout=180s
           sed "s|image: ghcr.io/.*|image: ${IMAGE}|" k8s/deployment.yaml | kubectl apply -n "$NS" -f -
           kubectl annotate -n "$NS" deployment/myapp kubernetes.io/change-cause="commit ${GITHUB_SHA}" --overwrite
-          kubectl apply -n "$NS" -f k8s/service.yaml
+          kubectl apply -n "$NS" -f k8s/service.yaml -f k8s/hpa.yaml
+          k8s/install-metrics-server.sh
           kubectl rollout status -n "$NS" deployment/myapp --timeout=300s
           kubectl rollout history -n "$NS" deployment/myapp
           kubectl get deployment -n "$NS" myapp -o wide

@@ -58,7 +58,8 @@ jobs:
           NS="$TF_VAR_environment"
           kubectl apply -n "$NS" -f k8s/configmap.yaml -f k8s/postgres.yaml
           kubectl rollout status -n "$NS" statefulset/postgres --timeout=180s
-          kubectl apply -n "$NS" -f k8s/deployment.yaml -f k8s/service.yaml
+          kubectl apply -n "$NS" -f k8s/deployment.yaml -f k8s/service.yaml -f k8s/hpa.yaml
+          k8s/install-metrics-server.sh
           kubectl rollout status -n "$NS" deployment/myapp --timeout=300s
           kubectl port-forward -n "$NS" svc/myapp 8080:80 &
           curl -fsS --retry 10 --retry-connrefused --retry-delay 2 http://localhost:8080/probe/health
