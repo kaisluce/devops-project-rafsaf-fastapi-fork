@@ -1,5 +1,7 @@
 # devops-project
 
+**Demo video:** [Watch the demo on YouTube](https://youtu.be/_Pzi8AvMeUg)
+
 FastAPI API and a PostgreSQL database.
 
 Work lands on `dev` through a pull request. `main` is updated from `dev` the same way.
